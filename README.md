@@ -15,9 +15,9 @@ python -m pip install -r requirements.txt
 python frontend-prototype/server.py
 ```
 
-Open [SureCare locally](http://127.0.0.1:4173/). Select **Connect engine**, enter your own [Gemini API key](https://aistudio.google.com/apikey), and choose a fictional scenario. The key is kept in the running local server session. You may also set `GEMINI_API_KEY` in your environment before starting the server.
+Open [SureCare locally](http://127.0.0.1:4173/). Select **Connect engine**, enter your own [Gemini API key](https://aistudio.google.com/apikey), and choose a fictional scenario. The key stays in the running local server session unless you choose to save it for future launches, in a private settings file outside the project. You may also set `GEMINI_API_KEY` in your environment before starting the server.
 
-The server listens on the loopback address. It serves the HTML, CSS, JavaScript and the API together. This repository is set up for local demonstration.
+The server listens on the loopback address. It serves the HTML, CSS, JavaScript and the API together. To put the demo online, see [the hosting guide](frontend-prototype/hosting.md).
 
 ## Demonstration
 

@@ -204,7 +204,11 @@
             <input id="api-key" name="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Enter your Gemini key">
             <label for="model-name">Gemini model</label>
             <input id="model-name" name="model-name" type="text" value="gemini-3.5-flash-lite" spellcheck="false" required>
-            <p class="connection-note">Your key is held in the local server session and is never saved to the frontend files or browser storage.</p>
+            <label class="remember-key" id="remember-key-option" hidden>
+                <input id="remember-key" type="checkbox">
+                Save this key for future launches
+            </label>
+            <p class="connection-note">Saved keys stay in a private settings file outside the project. Browser storage holds only the session ID.</p>
             <p class="connection-error" id="connection-error" role="alert" hidden></p>
             <button id="connect-submit" class="send-button" type="submit">Connect engine</button>
         </form>

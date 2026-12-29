@@ -1515,7 +1515,7 @@ p {
     font-weight: 700;
 }
 
-.connection-form input {
+.connection-form input:not([type="checkbox"]) {
     display: block;
     width: 100%;
     padding: 10px 11px;
@@ -1524,6 +1524,19 @@ p {
     color: var(--text);
     background: var(--surface);
     font: inherit;
+}
+
+.connection-form .remember-key {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.remember-key input {
+    margin: 0;
+    accent-color: var(--green);
 }
 
 .connection-form input:focus-visible {

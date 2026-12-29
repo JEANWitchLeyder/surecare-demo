@@ -4,7 +4,7 @@ Run from the project root with:
     .venv/bin/python frontend-prototype/server.py
 
 The browser and API share one loopback origin. The engine and its prompts remain
-in surecare.py. Session data and any locally entered API key are held in memory.
+in surecare.py. Keys stay in memory unless the user chooses to save one locally.
 """
 
 import argparse
@@ -18,6 +18,8 @@ import uuid
 from dataclasses import dataclass, field
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from time import monotonic
 from urllib.parse import unquote, urlsplit
 
 FRONTEND = Path(__file__).resolve().parent
@@ -29,10 +31,14 @@ from surecare import (  # noqa: E402
 )
 
 DEFAULT_MODEL = os.environ.get("SURECARE_MODEL", "gemini-3.5-flash-lite")
+SAVED_KEY_PATH = Path.home() / ".surecare" / "gemini.json"
 RECHECKS = 3  # Same as the existing Streamlit demonstration and pilot.
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_MESSAGE_LENGTH = 16_000
+API_ROUTES = {"/api/session", "/api/connect", "/api/reset", "/api/chat", "/api/chat-status", "/api/report"}
+HOSTED_SESSION_LIMIT = 100
+HOSTED_IDLE_SECONDS = 30 * 60
 
 # The same three fictional cases and corrections as the existing app.py demo.
 SAMPLES = {
@@ -72,20 +78,45 @@ def default_key():
     if key:
         return key.strip()
     try:
+        settings = json.loads(SAVED_KEY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        settings = {}
+    saved_key = settings.get("api_key") if isinstance(settings, dict) else None
+    if isinstance(saved_key, str) and saved_key.strip():
+        return saved_key.strip()
+    try:
         import toml  # Already part of the existing Streamlit environment.
         return str(toml.load(str(ROOT / ".streamlit" / "secrets.toml")).get("GEMINI_API_KEY", "")).strip()
     except (OSError, ValueError, ImportError):
         return ""
 
 
-def public_model_error(error):
+def save_local_key(key):
+    temporary_path = None
+    try:
+        SAVED_KEY_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=SAVED_KEY_PATH.parent, delete=False) as file:
+            temporary_path = Path(file.name)
+            json.dump({"api_key": key}, file)
+        temporary_path.replace(SAVED_KEY_PATH)
+    except OSError as error:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise RequestError("Could not save the Gemini key on this computer.", 500) from error
+
+
+def public_model_error(error, hosted=False):
     # Never return an SDK exception verbatim: it can contain credentials or request data.
     text = str(error).upper()
     if any(token in text for token in ("429", "RESOURCE_EXHAUSTED", "QUOTA")):
         return "Gemini's request quota or rate limit was reached. Try again later."
     if any(token in text for token in ("API_KEY_INVALID", "API KEY NOT VALID", "UNAUTHENTICATED", "PERMISSION_DENIED", "401", "403")):
+        if hosted:
+            return "Gemini could not authenticate the demo. Contact the demo organizer."
         return "Gemini did not accept the API key. Check the key in the engine connection settings."
     if any(token in text for token in ("NOT_FOUND", "404", "MODEL_NOT_FOUND")):
+        if hosted:
+            return "The configured Gemini model is unavailable. Contact the demo organizer."
         return "The configured Gemini model is unavailable for this API key. Check the model name in engine settings."
     return "Could not complete the Gemini request. Check the local connection and try again."
 
@@ -101,6 +132,7 @@ class Session:
     report: str = ""
     verified: bool = False
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    last_activity: float = field(default_factory=monotonic, repr=False)
 
     def fresh(self):
         return Session(api_key=self.api_key, model=self.model, verified=self.verified)
@@ -110,6 +142,7 @@ class Session:
             "session_id": session_id,
             "configured": bool(self.api_key),
             "verified": self.verified,
+            "can_save_key": True,
             "model": self.model,
             "rechecks": RECHECKS,
             "samples": SAMPLES,
@@ -154,23 +187,35 @@ class ChatJob:
         with self.lock:
             return not self.done
 
-class ResearchServer(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self, address, handler, configured_key=None, llm_factory=LLM):
-        super().__init__(address, handler)
+class ResearchWorkspace:
+    def __init__(self, configured_key=None, llm_factory=LLM, hosted=False):
         self.configured_key = default_key() if configured_key is None else configured_key
         self.llm_factory = llm_factory
+        self.hosted = hosted
         self.sessions = {}
         self.jobs = {}
         self.session_lock = threading.Lock()
+
+    def session_payload(self, session_id, session):
+        payload = session.public(session_id)
+        if self.hosted:
+            payload.update(hosted=True, can_save_key=False)
+        return payload
 
     def new_session(self, previous_id=None):
         with self.session_lock:
             previous = self.sessions.pop(previous_id, None) if isinstance(previous_id, str) else None
             if previous:
                 self.cancel_job(previous_id)
-            session = previous.fresh() if previous else Session(self.configured_key)
+            if self.hosted:
+                cutoff = monotonic() - HOSTED_IDLE_SECONDS
+                expired = [sid for sid, session in self.sessions.items() if session.last_activity <= cutoff]
+                for sid in expired:
+                    self.sessions.pop(sid)
+                    self.cancel_job(sid)
+                if len(self.sessions) >= HOSTED_SESSION_LIMIT:
+                    raise RequestError("The demo is at capacity. Try again later.", 429)
+            session = previous.fresh() if previous and previous.api_key else Session(self.configured_key)
             session_id = uuid.uuid4().hex
             self.sessions[session_id] = session
             return session_id, session
@@ -180,16 +225,26 @@ class ResearchServer(ThreadingHTTPServer):
             raise RequestError("The local session expired. Connect the engine again.", 404, "session_expired")
         with self.session_lock:
             session = self.sessions.get(session_id)
+            if session and self.hosted:
+                now = monotonic()
+                if now - session.last_activity >= HOSTED_IDLE_SECONDS:
+                    self.sessions.pop(session_id)
+                    self.cancel_job(session_id)
+                    session = None
+                else:
+                    session.last_activity = now
         if session is None:
-            raise RequestError("The local session expired. Connect the engine again.", 404, "session_expired")
+            raise RequestError("The session expired. Start a new scenario.", 404, "session_expired")
         return session
 
-    def connect_session(self, session_id, key, model):
+    def connect_session(self, session_id, key, model, remember_key=False):
+        if self.hosted:
+            raise RequestError("The demo server manages the engine connection.", 403)
         # A browser can survive a server restart. A supplied key can establish
         # a fresh session in that case, without needing to reload the page.
         with self.session_lock:
             previous = self.sessions.get(session_id) if isinstance(session_id, str) else None
-            key = key or (previous.api_key if previous else self.configured_key)
+            key = key or (previous.api_key if previous else "") or self.configured_key
         if not key or len(key) > 512 or any(c.isspace() for c in key):
             raise RequestError("Enter a valid Gemini API key.")
 
@@ -202,6 +257,9 @@ class ResearchServer(ThreadingHTTPServer):
         replacement.verified = True
 
         with self.session_lock:
+            if remember_key:
+                save_local_key(key)
+                self.configured_key = key
             if not isinstance(session_id, str) or session_id not in self.sessions:
                 session_id = uuid.uuid4().hex
             else:
@@ -247,7 +305,7 @@ class ResearchServer(ThreadingHTTPServer):
         except RequestError as error:
             self.emit_job_error(job, str(error))
         except Exception as error:
-            self.emit_job_error(job, public_model_error(error))
+            self.emit_job_error(job, public_model_error(error, self.hosted))
         finally:
             job.finish()
 
@@ -264,6 +322,14 @@ class ResearchServer(ThreadingHTTPServer):
             if not job or job.id != job_id:
                 raise RequestError("The local engine request is no longer available.", 404)
         return job.snapshot(cursor)
+
+
+class ResearchServer(ResearchWorkspace, ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, handler, configured_key=None, llm_factory=LLM):
+        ResearchWorkspace.__init__(self, configured_key=configured_key, llm_factory=llm_factory)
+        ThreadingHTTPServer.__init__(self, address, handler)
 
 
 class TraceLLM:
@@ -385,7 +451,7 @@ def handle_chat(server, session, message, sample_id, compare, emit):
             try:
                 baseline = clean_result(Assistant(llm, "plain").followup(case, first_reply, message))
             except Exception as error:
-                baseline_error = public_model_error(error)
+                baseline_error = public_model_error(error, server.hosted)
         emit({"type": "result", "kind": "followup", **clean_result(result), "trace": trace,
               "baseline": baseline, "baseline_error": baseline_error, "suggestions": followup_options(session)})
     finally:
@@ -406,6 +472,66 @@ def decode_image(payload):
     if data.startswith(b"\xff\xd8\xff"):
         return data, "image/jpeg"
     raise RequestError("Only PNG and JPEG fictional report images are supported.")
+
+
+def dispatch_api(workspace, route, data):
+    if route == "/api/session":
+        session_id, session = workspace.new_session(data.get("previous_session_id"))
+        return workspace.session_payload(session_id, session), 200
+
+    session_id = data.get("session_id")
+    if route == "/api/connect":
+        if workspace.hosted:
+            raise RequestError("The demo server manages the engine connection.", 403)
+        key = data.get("api_key", "")
+        model = data.get("model", DEFAULT_MODEL)
+        if not isinstance(key, str) or not isinstance(model, str):
+            raise RequestError("Enter a Gemini API key and model name.")
+        key, model = key.strip(), model.strip()
+        if not model or len(model) > 120 or any(c.isspace() for c in model):
+            raise RequestError("Enter a valid Gemini model name.")
+        session_id, replacement = workspace.connect_session(
+            session_id, key, model, remember_key=data.get("remember_key") is True,
+        )
+        return workspace.session_payload(session_id, replacement), 200
+
+    session = workspace.get_session(session_id)
+    if route == "/api/reset":
+        replacement = session.fresh()
+        workspace.replace_session(session_id, replacement)
+        return workspace.session_payload(session_id, replacement), 200
+    if route == "/api/chat":
+        message = data.get("message")
+        sample_id = data.get("sample_id")
+        if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_LENGTH:
+            raise RequestError("Enter a fictional scenario or follow-up of up to 16,000 characters.")
+        if not session.api_key:
+            raise RequestError("Connect your Gemini API key first.", 409)
+        job_id = workspace.start_chat(session_id, session, message.strip(), sample_id, data.get("compare") is True)
+        return {"job_id": job_id}, 202
+    if route == "/api/chat-status":
+        cursor = data.get("cursor", 0)
+        job_id = data.get("job_id")
+        if not isinstance(cursor, int) or isinstance(cursor, bool) or not isinstance(job_id, str):
+            raise RequestError("Invalid engine request status.")
+        return workspace.chat_status(session_id, job_id, cursor), 200
+    if route == "/api/report":
+        if not session.lock.acquire(blocking=False):
+            raise RequestError("A request is already running for this chat.", 409)
+        try:
+            if session.case:
+                raise RequestError("Start a new chat to attach a fictional lab report.", 409)
+            image, mime = decode_image(data.get("image"))
+            model = make_model(workspace, session)
+            text = model.read_image(image, mime, REPORT_PROMPT)
+            if not text:
+                raise RuntimeError("No report text from model")
+            session.report = text
+            session.verified = True
+            return {"report": text, "verified": True}, 200
+        finally:
+            session.lock.release()
+    raise RequestError("Endpoint not found.", 404)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -472,66 +598,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         route = urlsplit(self.path).path
-        routes = {"/api/session", "/api/connect", "/api/reset", "/api/chat", "/api/chat-status", "/api/report"}
-        if route not in routes:
+        if route not in API_ROUTES:
             self.json_response({"error": "Endpoint not found."}, 404)
             return
         try:
-            data = self.read_json()
-            if route == "/api/session":
-                session_id, session = self.server.new_session(data.get("previous_session_id"))
-                self.json_response(session.public(session_id))
-                return
-
-            session_id = data.get("session_id")
-            if route == "/api/connect":
-                key = data.get("api_key", "")
-                model = data.get("model", DEFAULT_MODEL)
-                if not isinstance(key, str) or not isinstance(model, str):
-                    raise RequestError("Enter a Gemini API key and model name.")
-                key, model = key.strip(), model.strip()
-                if not model or len(model) > 120 or any(c.isspace() for c in model):
-                    raise RequestError("Enter a valid Gemini model name.")
-                session_id, replacement = self.server.connect_session(session_id, key, model)
-                self.json_response(replacement.public(session_id))
-                return
-
-            session = self.server.get_session(session_id)
-            if route == "/api/reset":
-                replacement = session.fresh()
-                self.server.replace_session(session_id, replacement)
-                self.json_response(replacement.public(session_id))
-            elif route == "/api/chat":
-                message = data.get("message")
-                sample_id = data.get("sample_id")
-                if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_LENGTH:
-                    raise RequestError("Enter a fictional scenario or follow-up of up to 16,000 characters.")
-                if not session.api_key:
-                    raise RequestError("Connect your Gemini API key first.", 409)
-                job_id = self.server.start_chat(session_id, session, message.strip(), sample_id, data.get("compare") is True)
-                self.json_response({"job_id": job_id}, 202)
-            elif route == "/api/chat-status":
-                cursor = data.get("cursor", 0)
-                job_id = data.get("job_id")
-                if not isinstance(cursor, int) or isinstance(cursor, bool) or not isinstance(job_id, str):
-                    raise RequestError("Invalid engine request status.")
-                self.json_response(self.server.chat_status(session_id, job_id, cursor))
-            elif route == "/api/report":
-                if not session.lock.acquire(blocking=False):
-                    raise RequestError("A request is already running for this chat.", 409)
-                try:
-                    if session.case:
-                        raise RequestError("Start a new chat to attach a fictional lab report.", 409)
-                    image, mime = decode_image(data.get("image"))
-                    model = make_model(self.server, session)
-                    text = model.read_image(image, mime, REPORT_PROMPT)
-                    if not text:
-                        raise RuntimeError("No report text from model")
-                    session.report = text
-                    session.verified = True
-                    self.json_response({"report": text, "verified": True})
-                finally:
-                    session.lock.release()
+            payload, status = dispatch_api(self.server, route, self.read_json())
+            self.json_response(payload, status)
         except RequestError as error:
             self.json_response({"error": str(error), "code": error.code}, error.status)
         except (BrokenPipeError, ConnectionResetError):

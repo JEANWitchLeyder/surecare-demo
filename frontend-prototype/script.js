@@ -27,6 +27,8 @@ const connectionStatus = document.querySelector('#connection-status');
 const connectionDialog = document.querySelector('#connection-dialog');
 const connectionForm = document.querySelector('#connection-form');
 const keyInput = document.querySelector('#api-key');
+const rememberKey = document.querySelector('#remember-key');
+const rememberKeyOption = document.querySelector('#remember-key-option');
 const modelInput = document.querySelector('#model-name');
 const connectSubmit = document.querySelector('#connect-submit');
 const connectionError = document.querySelector('#connection-error');
@@ -123,6 +125,8 @@ async function apiRequest(path, data, signal) {
 }
 
 function setConnectionStatus() {
+    connectionButton.disabled = Boolean(session?.hosted);
+    connectionButton.title = session?.hosted ? 'The demo server manages the engine connection' : 'Open local engine connection settings';
     if (!session) {
         connectionButton.dataset.state = 'offline';
         connectionStatus.textContent = 'Backend offline';
@@ -136,7 +140,7 @@ function setConnectionStatus() {
     } else {
         connectionButton.dataset.state = 'ready';
         connectionStatus.textContent = session.verified ? 'Live engine' : 'Engine ready';
-        engineMode.textContent = session.model + ' · Local API';
+        engineMode.textContent = session.model + (session.hosted ? ' · Hosted demo' : ' · Local API');
     }
 }
 
@@ -173,6 +177,9 @@ async function ensureSession() {
 async function openConnection() {
     await ensureSession();
     keyInput.value = '';
+    keyInput.placeholder = session?.configured ? 'Leave blank to use the current key' : 'Enter your Gemini key';
+    rememberKey.checked = false;
+    rememberKeyOption.hidden = !session?.can_save_key;
     if (session) modelInput.value = session.model;
     connectionError.hidden = Boolean(session);
     connectionError.textContent = session ? '' : 'The local backend is unavailable. Start the SureCare local server first.';
@@ -201,6 +208,7 @@ connectionForm.addEventListener('submit', async function(event) {
         const result = await apiRequest('/api/connect', {
             session_id: session.session_id,
             api_key: keyInput.value,
+            remember_key: !rememberKeyOption.hidden && rememberKey.checked,
             model: modelInput.value
         });
         if (generation !== previousGeneration) return;
@@ -440,6 +448,12 @@ async function reportRequestError(error, retryAction = null) {
         session = null;
         activeRequest = null;
         resetInterface();
+        const replacement = await ensureSession();
+        if (replacement?.configured) {
+            if (retryAction) await retryAction();
+            else setEngineStatus('Previous chat expired. Start a new scenario.', 'pending');
+            return;
+        }
         queuedAction = retryAction;
         await openConnection();
         connectionError.textContent = retryAction
