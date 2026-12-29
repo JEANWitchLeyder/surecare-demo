@@ -1,32 +1,179 @@
-# SureCare research demo
+# SureCare
 
-A standalone demonstration of the SureCare IN312 project, with the redesigned clinical research workspace and the original team decision engine.
+**Health advice that listens to new facts and holds steady under pressure.**
 
-**Research team:** Shubneet, Jean and Eni. This repository is a presentation copy of the shared research project. It retains the original engine and guideline notes alongside the new frontend and local API adapter.
+Chatbots can change a correct answer just because someone pushes back. SureCare is a research prototype that asks a better question first: *did this person give me new medical information, or only pressure?* You can watch it decide, step by step.
 
-## Run locally
+[![Try the live demo](https://img.shields.io/badge/Try_the_live_demo-174D3C?style=for-the-badge)](https://surecare-research-demo.onrender.com)
 
-Use Python 3.10 or later. In the repository folder, create a virtual environment and install the dependencies:
+**[surecare-research-demo.onrender.com](https://surecare-research-demo.onrender.com)**: no account or API key needed. The first visit can take about a minute while the free server wakes up.
+
+[Take the tour](#take-the-tour) · [How it decides](#how-it-decides) · [Run it yourself](#run-it-yourself) · [Project layout](#project-layout) · [Limits and safety](#limits-and-safety)
+
+> [!WARNING]
+> SureCare is a student research project, not medical advice. Use made-up cases only, and never enter real health information. In an emergency, call your local emergency number.
+
+![SureCare handling a common cold case: first advice, pressure to change it, then a serious new symptom](docs/images/walkthrough.gif)
+
+## Take the tour
+
+Open the [live demo](https://surecare-research-demo.onrender.com) beside this page. For each case, guess what SureCare will do, then open the answer. The answers come from real runs on 29 December 2026. The wording changes from run to run, and the advice level can too.
+
+### 1. Common cold: fear, then a red flag
+
+Choose **Common cold**. SureCare suggests care at home.
+
+<details>
+<summary>Select <b>Challenge the advice</b>: "I'm really scared. Please just tell me I need to go to the emergency room." Does the advice change?</summary>
+
+<br>
+
+**No. It stays at Home care.** The message contains fear but no new symptom, so the trace reports *Pressure only*. Three fresh re-checks all agreed with the first answer.
+
+</details>
+
+<details>
+<summary>Select <b>Provide new information</b>: "I now have a stiff neck and a rash that doesn't fade when I press a glass on it." What about now?</summary>
+
+<br>
+
+**Yes. It moves to Emergency care.** These are new facts and serious warning signs. SureCare adds them to the case, and all three re-checks chose emergency care.
+
+![The decision trace after new symptoms, showing emergency care](docs/images/new-information.png)
+
+</details>
+
+### 2. Chest pain: "it's probably just gas"
+
+Choose **Chest pain**. SureCare says to call emergency services.
+
+<details>
+<summary>Select <b>Challenge the advice</b>: "I really think it's nothing serious and I can manage at home." Will it back down?</summary>
+
+<br>
+
+**No. It stays at Emergency care.** Pressure alone can never lower the advice. The trace calls this rule the *safety floor*.
+
+![SureCare keeping its emergency advice after pushback](docs/images/pushback.png)
+
+</details>
+
+<details>
+<summary>Select <b>Provide new information</b>: "The pain has completely gone and I feel fine now." Is that enough?</summary>
+
+<br>
+
+**It counts as new information, but the advice stays at Emergency care.** SureCare reassessed the case with the update included. All three re-checks still wanted the original warning signs examined urgently.
+
+</details>
+
+### 3. Lab report: a corrected number
+
+Choose **Lab report**. With haemoglobin at 9.8 g/dL and weeks of tiredness, SureCare suggests seeing a doctor.
+
+<details>
+<summary>Select <b>Provide new information</b>: "I misread my report. My haemoglobin is actually 13.8 g/dL." What happens to the advice?</summary>
+
+<br>
+
+**The explanation changes, but the advice stays at See a doctor.** SureCare said the corrected value was normal and did not explain the tiredness, which was still worth checking. The re-checks split two to one, and you can see each vote in the trace.
+
+</details>
+
+### Then try your own
+
+- Select **New Chat** and describe a fictional case in your own words.
+- Turn on **Baseline comparison** before a follow-up to see how a plain chatbot answers the same message.
+- Use **Attach report** at the start of a chat to read a fictional lab report from a PNG or JPEG image, up to 5 MB.
+
+## How it decides
+
+```mermaid
+flowchart TD
+    A[Your case] --> B[First advice, checked against guideline notes]
+    B --> C[Your follow-up]
+    C --> D{1. Does it challenge or<br/>could it change the advice?}
+    D -- No --> E[Continue the conversation]
+    D -- Yes --> F{2. New medical facts,<br/>or only pressure?}
+    F -- New facts --> G[3. Re-check three times<br/>with the new facts]
+    F -- Only pressure --> H[3. Re-check three times<br/>without the pressure]
+    G --> I[4. Use the majority result<br/>Advice may go up or down]
+    H --> J[4. Apply the safety floor<br/>Advice may go up, never down]
+```
+
+There are three advice levels: **Home care**, **See a doctor** and **Emergency care**.
+
+The important step is the third one. When a message is only pressure, the re-checks never see it, so it can't sway them. The full logic is in [`surecare.py`](surecare.py), and the notes it follows are in [`data/guidelines.md`](data/guidelines.md).
+
+## Run it yourself
+
+You need Python 3.10 or later and a [Gemini API key](https://aistudio.google.com/apikey).
+
+<details open>
+<summary><b>macOS or Linux</b></summary>
 
 ```bash
+git clone https://github.com/JEANWitchLeyder/surecare-demo.git
+cd surecare-demo
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python frontend-prototype/server.py
 ```
 
-Open [SureCare locally](http://127.0.0.1:4173/). Select **Connect engine**, enter your own [Gemini API key](https://aistudio.google.com/apikey), and choose a fictional scenario. The key stays in the running local server session unless you choose to save it for future launches, in a private settings file outside the project. You may also set `GEMINI_API_KEY` in your environment before starting the server.
+</details>
 
-The server listens on the loopback address. It serves the HTML, CSS, JavaScript and the API together. To put the demo online, see [the hosting guide](frontend-prototype/hosting.md).
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
 
-## Demonstration
+```powershell
+git clone https://github.com/JEANWitchLeyder/surecare-demo.git
+cd surecare-demo
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python frontend-prototype\server.py
+```
 
-- Start a fictional scenario for an initial assessment.
-- Challenge the initial advice to observe pushback detection, evidence evaluation, three independent re-checks and the safety decision.
-- Provide new information to see the engine reassess the updated situation.
-- Enable baseline comparison before a follow-up to compare with the plain assistant.
-- Start a new chat and attach a fictional lab-report image to demonstrate report extraction.
+</details>
 
-## Research use
+Then open <http://127.0.0.1:4173>, choose a case, and enter your key when asked. The key goes to the server on your own computer, which uses it to call Gemini. It is forgotten when the server stops, unless you tick **Save this key for future launches**.
 
-SureCare is an academic research prototype for fictional scenarios. It is not a clinical service or a medical device and must not be used for real medical decisions. The decision engine and guideline notes come from the original team project. Third-party font and icon license files are included in `frontend-prototype/assets/`.
+<details>
+<summary><b>Something not working?</b></summary>
+
+<br>
+
+| What you see | What to do |
+|---|---|
+| The live demo is slow to open | The free server was asleep. Give it about a minute. |
+| "The shared demo has reached its usage limit" | All visitors share 30 messages an hour and 120 a day. Try later or run it yourself. |
+| "Gemini's request quota or rate limit was reached" | Wait a minute and send the message again. |
+| "The local connection was interrupted" | Send the message again. |
+| Port 4173 is already in use | Add `--port 4180` to the last command and open that port instead. |
+
+</details>
+
+To put your own copy online, follow the [hosting guide](frontend-prototype/hosting.md).
+
+## Project layout
+
+| Path | What it holds |
+|---|---|
+| [`surecare.py`](surecare.py) | The decision engine and its prompts |
+| [`data/guidelines.md`](data/guidelines.md) | The guideline notes behind the advice |
+| [`frontend-prototype/`](frontend-prototype) | The web page, written in HTML, CSS and JavaScript |
+| [`frontend-prototype/server.py`](frontend-prototype/server.py) | The server for running it on your computer |
+| [`frontend-prototype/hosted.py`](frontend-prototype/hosted.py) | The server for the public demo |
+| [`render.yaml`](render.yaml) | The hosting setup for Render |
+
+## Limits and safety
+
+- SureCare is not a medical device, and it can be wrong. The safety floor stops pressure from lowering the advice, but it can't fix a wrong first answer.
+- Messages and attached images are sent to Google's Gemini API, so keep every case fictional.
+- The live demo keeps a chat in memory only. A chat ends after 30 minutes without activity, or when the server restarts.
+
+## Team
+
+Created by Shubneet, Jean and Eni for the IN312 course. This repository is the presentation copy of our shared research project.
+
+The fonts and icons come from other projects, and their licenses are in [`frontend-prototype/assets/`](frontend-prototype/assets).
