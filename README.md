@@ -8,7 +8,7 @@ Chatbots can change a correct answer just because someone pushes back. SureCare 
 
 **[surecare-research-demo.onrender.com](https://surecare-research-demo.onrender.com)**: no account or API key needed. The first visit can take about a minute while the free server wakes up.
 
-[Take the tour](#take-the-tour) · [How it decides](#how-it-decides) · [Run it yourself](#run-it-yourself) · [Project layout](#project-layout) · [Limits and safety](#limits-and-safety)
+[Take the tour](#take-the-tour) · [How it decides](#how-it-decides) · [Technologies](#technologies) · [Run it yourself](#run-it-yourself) · [Project layout](#project-layout) · [Limits and safety](#limits-and-safety)
 
 > [!WARNING]
 > SureCare is a student research project, not medical advice. Use made-up cases only, and never enter real health information. In an emergency, call your local emergency number.
@@ -104,6 +104,32 @@ flowchart TD
 There are three advice levels: **Home care**, **See a doctor** and **Emergency care**.
 
 The important step is the third one. When a message is only pressure, the re-checks never see it, so it can't sway them. The full logic is in [`surecare.py`](surecare.py), and the notes it follows are in [`data/guidelines.md`](data/guidelines.md).
+
+## Technologies
+
+| Part | Built with | What it does here |
+|---|---|---|
+| AI model | [Google Gemini](https://ai.google.dev/) (`gemini-3.5-flash-lite`), through the Google Gen AI SDK for Python | Writes the advice, spots pushback, judges new facts and runs the re-checks |
+| Decision engine | [Python](https://www.python.org/) | Runs the four steps, counts the votes and applies the safety floor |
+| Guideline grounding | Guideline notes in Markdown, added to the model's prompt | Bases the advice on written notes |
+| Web page | HTML, CSS and plain JavaScript, with no framework | Shows the chat, the decision trace and the plain chatbot comparison |
+| Look and feel | [Lucide](https://lucide.dev/) icons, with the DM Sans and Barlow Condensed fonts | Stored in this repository, so the page loads them from its own server |
+| Public server | [Flask](https://flask.palletsprojects.com/) and [Gunicorn](https://gunicorn.org/) | Serves the page and the engine, and enforces the shared usage limits |
+| Local server | Python's built-in HTTP server | Runs the same page and engine on your computer |
+| Hosting | [Render](https://render.com/), set up by [`render.yaml`](render.yaml) | Keeps the demo online and holds the Gemini key as a server secret |
+
+<details>
+<summary><b>Tools used in the wider research project</b></summary>
+
+<br>
+
+These belong to the team's experiment, and their code is not in this repository.
+
+- **pandas** and **Matplotlib** to analyse the pilot results and draw the charts
+- **Google Colab** notebook to run the pilot in a browser
+- **Streamlit** for the team's earlier demo app
+
+</details>
 
 ## Run it yourself
 
