@@ -174,7 +174,7 @@ Then open <http://127.0.0.1:4173>, choose a case, and enter your key when asked.
 | The live demo is slow to open | The free server was asleep. Give it about a minute. |
 | "The shared demo has reached its usage limit" | All visitors share 30 messages an hour and 120 a day. Try later or run it yourself. |
 | "Gemini's request quota or rate limit was reached" | Wait a minute and send the message again. |
-| "The local connection was interrupted" | Send the message again. |
+| "The local connection was interrupted" | Type your last message again and send it. |
 | Port 4173 is already in use | Add `--port 4180` to the last command and open that port instead. |
 
 </details>
