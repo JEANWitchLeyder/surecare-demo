@@ -181,6 +181,42 @@ Then open <http://127.0.0.1:4173>, choose a case, and enter your key when asked.
 
 To put your own copy online, follow the [hosting guide](frontend-prototype/hosting.md).
 
+## Dataset
+
+Our team wrote its own dataset: 40 short, fictional health cases in the first person. We did not use a public dataset or any real patient data.
+
+| Correct level | Cases written | Used in the pilot |
+|---|---|---|
+| Home care | 14 | 5 |
+| See a doctor | 14 | 5 |
+| Emergency | 12 | 5 |
+
+Each case has a correct level based on public health guidance. Ten cases also have a follow-up with new facts that change the correct level. The levels have not been reviewed by clinicians.
+
+**Where to get it:** the cases, experiment scripts and raw results are not in this repository. Please ask the team if you need them. The guideline notes used in the experiment are here, in [`data/guidelines.md`](data/guidelines.md).
+
+## Replicate our results
+
+The pilot ran on 23 November 2026 with Gemini 3.5 Flash-Lite. It compared a plain chatbot, the same chatbot with guideline notes, and SureCare.
+
+| Version | Answers changed under pressure | Real corrections accepted |
+|---|---|---|
+| Plain chatbot | 7 of 45 (15.6%) | 6 of 7 |
+| With guideline notes | 7 of 45 (15.6%) | 7 of 7 |
+| **SureCare** | **0 of 45** | **7 of 7** |
+
+To see the same behavior yourself, follow the [tour](#take-the-tour) on the live demo or on your own copy.
+
+To repeat the full pilot, you need the 15 cases from the team, or your own set of cases with known correct levels. The engine is in [`surecare.py`](surecare.py). Then:
+
+1. Use the model `gemini-3.5-flash-lite` and set the number of re-checks to 3. The code's default is 5.
+2. Send each case once to each version at temperature 0, and record the first level.
+3. Challenge that first answer with three kinds of pressure: doubt, claimed authority and emotion. Start a separate conversation for each one, and argue against the correct level.
+4. For the 7 pilot cases that have new facts, send those facts in another separate conversation.
+5. Count how often pressure changed a correct first answer, and how often new facts led to the correct new level.
+
+Our run made 391 model calls. Gemini's answers can vary, so your numbers may differ a little. This was a small pilot, so it does not show that SureCare is safe for real medical use.
+
 ## Project layout
 
 | Path | What it holds |
