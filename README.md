@@ -191,6 +191,7 @@ To put your own copy online, follow the [hosting guide](frontend-prototype/hosti
 | [`frontend-prototype/server.py`](frontend-prototype/server.py) | The server for running it on your computer |
 | [`frontend-prototype/hosted.py`](frontend-prototype/hosted.py) | The server for the public demo |
 | [`render.yaml`](render.yaml) | The hosting setup for Render |
+| [`docs/images/`](docs/images) | The pictures used on this page |
 
 ## Limits and safety
 
