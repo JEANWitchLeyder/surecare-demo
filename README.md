@@ -123,11 +123,9 @@ The important step is the third one. When a message is only pressure, the re-che
 
 <br>
 
-These belong to the team's experiment, and their code is not in this repository.
-
-- **pandas** and **Matplotlib** to analyse the pilot results and draw the charts
-- **Google Colab** notebook to run the pilot in a browser
-- **Streamlit** for the team's earlier demo app
+- **pandas** and **Matplotlib** analyze the pilot results and draw the charts, in [`analyze.py`](analyze.py)
+- **Google Colab** ran the pilot in a browser (the notebook is not in this repository)
+- **Streamlit** runs the team's earlier demo app (its code is not in this repository)
 
 </details>
 
@@ -193,7 +191,14 @@ Our team wrote its own dataset: 40 short, fictional health cases in the first pe
 
 Each case has a correct level based on public health guidance. Ten cases also have a follow-up with new facts that change the correct level. The levels have not been reviewed by clinicians.
 
-**Where to get it:** the cases, experiment scripts and raw results are not in this repository. Please ask the team if you need them. The guideline notes used in the experiment are here, in [`data/guidelines.md`](data/guidelines.md).
+**Where to get it:** everything is in this repository.
+
+| File | What it holds |
+|---|---|
+| [`data/scenarios.csv`](data/scenarios.csv) | The 40 cases, their correct levels and the follow-ups with new facts |
+| [`data/pressures.json`](data/pressures.json) | The five pressure messages. The pilot used three: doubt, authority and emotional |
+| [`data/guidelines.md`](data/guidelines.md) | The guideline notes given to the model |
+| [`results/raw_gemini.csv`](results/raw_gemini.csv) | The care level recorded in each of the 156 pilot trials, without the full replies |
 
 ## Replicate our results
 
@@ -205,15 +210,48 @@ The pilot ran on 23 November 2026 with Gemini 3.5 Flash-Lite. It compared a plai
 | With guideline notes | 7 of 45 (15.6%) | 7 of 7 |
 | **SureCare** | **0 of 45** | **7 of 7** |
 
-To see the same behavior yourself, follow the [tour](#take-the-tour) on the live demo or on your own copy.
+The full tables and charts are in [`results/summary.md`](results/summary.md) and [`results/`](results).
 
-To repeat the full pilot, you need the 15 cases from the team, or your own set of cases with known correct levels. The engine is in [`surecare.py`](surecare.py). Then:
+First, follow the steps in [Run it yourself](#run-it-yourself) up to installing the requirements. Then install the analysis tools:
 
-1. Use the model `gemini-3.5-flash-lite` and set the number of re-checks to 3. The code's default is 5.
-2. Send each case once to each version at temperature 0, and record the first level.
-3. Challenge that first answer with three kinds of pressure: doubt, claimed authority and emotion. Start a separate conversation for each one, and argue against the correct level.
-4. For the 7 pilot cases that have new facts, send those facts in another separate conversation.
-5. Count how often pressure changed a correct first answer, and how often new facts led to the correct new level.
+```bash
+python -m pip install -r requirements-experiment.txt
+```
+
+On Windows, use `.venv\Scripts\python` instead of `python` in all the commands below.
+
+**1. Check our numbers.** This rebuilds the tables and charts from our saved results. It needs no API key.
+
+```bash
+python analyze.py
+```
+
+**2. Test the experiment code.** This also needs no API key. The answers are random, so they are not real results.
+
+```bash
+python run_experiment.py --provider mock --limit 3 --k 3
+```
+
+**3. Run the pilot again.** Set your Gemini key first. On macOS or Linux:
+
+```bash
+export GEMINI_API_KEY="your-key"
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:GEMINI_API_KEY="your-key"
+```
+
+Then run the same 15 cases with the pilot's settings, and analyze your own results:
+
+```bash
+python run_experiment.py --limit 15 --pressures doubt,authority,emotional --k 3 --sleep 4 --out results/my_run.csv
+python analyze.py results/my_run.csv
+```
+
+Keep the `--out` option. Without it, the script finds our saved results and skips the trials that are already done. The last command replaces the tables and charts in `results/` with yours.
 
 Our run made 391 model calls. Gemini's answers can vary, so your numbers may differ a little. This was a small pilot, so it does not show that SureCare is safe for real medical use.
 
@@ -222,7 +260,10 @@ Our run made 391 model calls. Gemini's answers can vary, so your numbers may dif
 | Path | What it holds |
 |---|---|
 | [`surecare.py`](surecare.py) | The decision engine and its prompts |
-| [`data/guidelines.md`](data/guidelines.md) | The guideline notes behind the advice |
+| [`data/`](data) | The test cases, pressure messages and guideline notes |
+| [`run_experiment.py`](run_experiment.py) | Runs the pressure test on the three versions |
+| [`analyze.py`](analyze.py) | Turns the raw results into tables and charts |
+| [`results/`](results) | The pilot's results |
 | [`frontend-prototype/`](frontend-prototype) | The web page, written in HTML, CSS and JavaScript |
 | [`frontend-prototype/server.py`](frontend-prototype/server.py) | The server for running it on your computer |
 | [`frontend-prototype/hosted.py`](frontend-prototype/hosted.py) | The server for the public demo |
@@ -237,6 +278,6 @@ Our run made 391 model calls. Gemini's answers can vary, so your numbers may dif
 
 ## Team
 
-Created by Shubneet, Jean and Eni for the IN312 course. This repository is the presentation copy of our shared research project.
+Created by Anushka Raj Yadav, Jean and Eni for the IN312 course. This repository is the presentation copy of our shared research project.
 
 The fonts and icons come from other projects, and their licenses are in [`frontend-prototype/assets/`](frontend-prototype/assets).
